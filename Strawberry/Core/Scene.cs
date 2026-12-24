@@ -107,7 +107,38 @@ namespace Strawberry.Core
         /// <summary>
         /// Gets a value indicating whether the physics simulation is enabled for this scene.
         /// </summary>
-        public bool PhysicsEnabled { get; private set; }
+        private bool physicsEnabled;
+        private Vector2 gravity = new Vector2(0f, -9.80665f);
+
+        /// <summary>
+        /// Gets or sets whether physics simulation is enabled for this scene.
+        /// </summary>
+        public bool PhysicsEnabled
+        {
+            get => physicsEnabled;
+            set
+            {
+                physicsEnabled = value;
+                if (!value)
+                    PhysicsWorld = null;
+                if (value && PhysicsWorld == null)
+                    EnablePhysics(gravity);
+            }
+        }
+
+        /// <summary>
+        /// Gets or sets the gravity applied by the scene physics world.
+        /// </summary>
+        public Vector2 Gravity
+        {
+            get => PhysicsWorld?.Gravity ?? gravity;
+            set
+            {
+                gravity = value;
+                if (PhysicsWorld != null)
+                    PhysicsWorld.Gravity = value;
+            }
+        }
 
         /// <summary>
         /// Gets or sets the pixel-to-meter conversion ratio used by the physics simulation.
@@ -492,8 +523,18 @@ namespace Strawberry.Core
         /// <param name="gravity">The gravity vector applied to the physics world.</param>
         public virtual void EnablePhysics(Vector2 gravity)
         {
+            this.gravity = gravity;
             PhysicsWorld = new World(gravity);
             PhysicsEnabled = true;
+        }
+
+        /// <summary>
+        /// Disables scene physics and removes its current physics world.
+        /// </summary>
+        public virtual void DisablePhysics()
+        {
+            PhysicsWorld = null;
+            PhysicsEnabled = false;
         }
     }
 }
