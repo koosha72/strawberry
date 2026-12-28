@@ -66,3 +66,5 @@ namespace MyGame.Desktop
 
 با استفاده از لینک زیر ما را در توسعۀ هر چه بهتر توت فرنگی یاری نمایید
 [گزارش خطا و پیشنها](https://git.sb-engine.ir/koosha_ab/strawberry-main/issues)
+
+[کانال تلگرام](https://t.me/strawberry_engine)
