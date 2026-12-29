@@ -12,7 +12,7 @@ namespace Strawberry.Graphics.Text;
 /// <summary>
 /// Font resource and glyph atlas used by the text renderer.
 /// </summary>
-public class Font
+public class Font : ReferenceObject
 {
     /// <summary>
     /// Gets the native size of the font
