@@ -151,20 +151,17 @@ namespace Strawberry.Graphics.Layers
         /// <summary>
         /// Pushes a tile from the texture at tile index <paramref name="tileCol"/>, <paramref name="tileRow"/>
         /// to the world position <paramref name="worldPosition"/>. The tile's source rectangle is computed
-        /// as <c>(tileCol * TileSet.GridSize.X, tileRow * TileSet.GridSize.Y, (tileCol+1) * TileSet.GridSize.X, (tileRow+1) * TileSet.GridSize.Y)</c>.
-        /// For example, with a 32×32 grid, tile (2, 1) samples from (64, 32, 96, 64).
+        /// from <see cref="TileSet.GridSize"/>, <see cref="TileSet.Offset"/> and <see cref="TileSet.Separation"/>
+        /// (see <see cref="TileSet.GetTileRectangle"/>).
+        /// For example, with a 32×32 grid, no offset and no separation, tile (2, 1) samples from (64, 32, 96, 64).
         /// </summary>
         /// <param name="tileCol">The column index of the tile in the texture (0-based).</param>
         /// <param name="tileRow">The row index of the tile in the texture (0-based).</param>
         /// <param name="worldPosition">The world-space position (top-left corner) where the tile will be drawn.</param>
         public void Push(int tileCol, int tileRow, Vector2 worldPosition)
         {
-            float left = tileCol * TileSet.GridSize.X;
-            float top = tileRow * TileSet.GridSize.Y;
-            float right = left + TileSet.GridSize.X;
-            float bottom = top + TileSet.GridSize.Y;
-
-            PushExact(left, top, right, bottom, worldPosition, TileSet.GridSize, Color);
+            var rectangle = TileSet.GetTileRectangle(tileCol, tileRow);
+            PushExact(rectangle, worldPosition, TileSet.GridSize, Color);
         }
 
         /// <summary>
@@ -172,7 +169,8 @@ namespace Strawberry.Graphics.Layers
         /// to the grid cell <paramref name="cellX"/>, <paramref name="cellY"/> in world space.
         /// The destination world position is computed as <c>(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y)</c>,
         /// so the tile snaps to the layer's grid. The tile's source rectangle is also computed from
-        /// <paramref name="tileCol"/> and <paramref name="tileRow"/> using <see cref="TileSet.GridSize"/>.
+        /// <paramref name="tileCol"/> and <paramref name="tileRow"/> using the TileSet's grid layout
+        /// (grid size, offset and separation).
         /// </summary>
         public void Push(int tileCol, int tileRow, int cellX, int cellY)
         {
@@ -183,15 +181,13 @@ namespace Strawberry.Graphics.Layers
         /// <summary>
         /// Pushes a tile from the texture at tile index <paramref name="tileCol"/>, <paramref name="tileRow"/>
         /// to the world position <paramref name="worldPosition"/>, with a custom destination size and color.
+        /// The source rectangle is computed from <see cref="TileSet.GridSize"/>, <see cref="TileSet.Offset"/>
+        /// and <see cref="TileSet.Separation"/> (see <see cref="TileSet.GetTileRectangle"/>).
         /// </summary>
         public void Push(int tileCol, int tileRow, Vector2 worldPosition, Vector2 destinationSize, Color color)
         {
-            float left = tileCol * TileSet.GridSize.X;
-            float top = tileRow * TileSet.GridSize.Y;
-            float right = left + TileSet.GridSize.X;
-            float bottom = top + TileSet.GridSize.Y;
-
-            PushExact(left, top, right, bottom, worldPosition, destinationSize, color);
+            var rectangle = TileSet.GetTileRectangle(tileCol, tileRow);
+            PushExact(rectangle, worldPosition, destinationSize, color);
         }
 
         #endregion
@@ -204,10 +200,10 @@ namespace Strawberry.Graphics.Layers
         /// <paramref name="texBottom"/> (in pixels). The tile is drawn at <paramref name="worldPosition"/>
         /// with the size <paramref name="destinationSize"/> (in world units).
         /// </summary>
-        public void PushExact(float texLeft, float texTop, float texRight, float texBottom,
+        public void PushExact(Rectangle rectangle,
                               Vector2 worldPosition, Vector2 destinationSize)
         {
-            PushExact(texLeft, texTop, texRight, texBottom, worldPosition, destinationSize, Color);
+            PushExact(rectangle, worldPosition, destinationSize, Color);
         }
 
         /// <summary>
@@ -215,15 +211,15 @@ namespace Strawberry.Graphics.Layers
         /// <paramref name="texLeft"/>, <paramref name="texTop"/>, <paramref name="texRight"/>,
         /// <paramref name="texBottom"/> (in pixels), with a custom color tint.
         /// </summary>
-        public void PushExact(float texLeft, float texTop, float texRight, float texBottom,
+        public void PushExact(Rectangle rectangle,
                               Vector2 worldPosition, Vector2 destinationSize, Color color)
         {
             tiles.Add(new TileEntry
             {
-                TexLeft = texLeft,
-                TexTop = texTop,
-                TexRight = texRight,
-                TexBottom = texBottom,
+                TexLeft = rectangle.Left,
+                TexTop = rectangle.Top,
+                TexRight = rectangle.Right,
+                TexBottom = rectangle.Bottom,
                 WorldX = worldPosition.X,
                 WorldY = worldPosition.Y,
                 DestW = destinationSize.X,
@@ -240,7 +236,7 @@ namespace Strawberry.Graphics.Layers
                               Vector2 worldPosition)
         {
             Vector2 destinationSize = new Vector2(texRight - texLeft, texBottom - texTop);
-            PushExact(texLeft, texTop, texRight, texBottom, worldPosition, destinationSize, Color);
+            PushExact(new Rectangle(texLeft, texTop, texRight - texLeft, texBottom - texTop), worldPosition, destinationSize, Color);
         }
 
         #endregion
@@ -365,11 +361,10 @@ namespace Strawberry.Graphics.Layers
                         return 0;
 
                     // Precompute tileset columns for Number-format decoding.
-                    // We derive this from the texture dimensions and TileSet.GridSize rather than
+                    // We derive this from the texture dimensions and the TileSet's
+                    // grid layout (offset and separation included) rather than
                     // reading the tilesets section (which we are instructed to ignore).
-                    int tilesetCols = 1;
-                    if (TileSet.GridSize.X > 0)
-                        tilesetCols = System.Math.Max(1, TileSet.Texture.Width / (int)TileSet.GridSize.X);
+                    int tilesetCols = TileSet.GetColumnCount();
 
                     int loaded = 0;
                     int rowIndex = 0;
