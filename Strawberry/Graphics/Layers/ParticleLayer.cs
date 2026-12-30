@@ -35,6 +35,8 @@ namespace Strawberry.Graphics.Layers
         BasicShader shader;
         string blendName = "Default";
 
+        public IRenderingSorter Sorter { get; set; }
+
         /// <summary>
         /// Gets the graphics context associated with the current scene.
         /// </summary>

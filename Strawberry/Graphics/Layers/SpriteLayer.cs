@@ -47,6 +47,8 @@ namespace Strawberry.Graphics.Layers
         /// </summary>
         public int DrawCalls { get; set; }
 
+        public IRenderingSorter Sorter { get; set; }
+
         public SpriteLayer() : this(DefaultMaxBatchCount) { }
 
         public SpriteLayer(int maxBatchCount)

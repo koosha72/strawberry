@@ -40,11 +40,6 @@ namespace Strawberry.Graphics.Layers
         }
 
         /// <summary>
-        /// Gets or sets the rendering sorter used by this layer.
-        /// </summary>
-        public IRenderingSorter Sorter { get; set; }
-
-        /// <summary>
         /// Gets or sets a value indicating whether the layer is enabled for updates and rendering.
         /// </summary>
         public bool Enabled { get; set; } = true;
