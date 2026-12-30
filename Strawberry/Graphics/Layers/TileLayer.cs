@@ -3,8 +3,8 @@
  * File: TileLayer.cs
  * Author: Koosha Aabedini Nassab
  *
- * Tile-based layer rendering for tilemaps. Supports grid-indexed and exact-rect tile pushes,
- * plus loading tilemaps exported by TileMap Studio (https://tilemapstudio.app/).
+ * Tile-based layer rendering for TileSets. Supports grid-indexed and exact-rect tile pushes,
+ * plus loading TileSets exported by TileSet Studio (https://TileSetstudio.app/).
  */
 
 using Strawberry.Common;
@@ -15,10 +15,10 @@ using System.Text.Json;
 namespace Strawberry.Graphics.Layers
 {
     /// <summary>
-    /// A layer that renders a tilemap from a single texture.
+    /// A layer that renders a TileSet from a single texture.
     /// Tiles are stored persistently (not cleared every frame) and can be pushed either
     /// by grid index (column, row) or by an exact texture source rectangle.
-    /// Supports loading the JSON format exported by TileMap Studio.
+    /// Supports loading the JSON format exported by TileSet Studio.
     /// </summary>
     public class TileLayer : Layer
     {
@@ -62,16 +62,9 @@ namespace Strawberry.Graphics.Layers
         public int DrawCalls { get; set; }
 
         /// <summary>
-        /// The single texture from which all tiles are sampled.
+        /// The single tile map from which all tiles are sampled.
         /// </summary>
-        public Texture Texture { get; set; }
-
-        /// <summary>
-        /// The size of a single tile in pixels, used when pushing tiles by grid index.
-        /// For example, <c>(16, 16)</c> means each tile is 16px wide and 16px tall in the texture.
-        /// This is set automatically when loading a TileMap Studio JSON file.
-        /// </summary>
-        public Vector2 GridSize { get; set; } = new Vector2(32f, 32f);
+        public TileSet TileSet { get; set; }
 
         /// <summary>
         /// The color tint applied to every tile by default. Default is white (no tint).
@@ -86,7 +79,7 @@ namespace Strawberry.Graphics.Layers
 
         /// <summary>
         /// Global offset applied to every tile's world position. Useful for scrolling the
-        /// entire tilemap (e.g. for parallax or camera offset). Default is (0, 0).
+        /// entire TileSet (e.g. for parallax or camera offset). Default is (0, 0).
         /// </summary>
         public Vector2 Offset { get; set; } = Vector2.Zero;
 
@@ -158,7 +151,7 @@ namespace Strawberry.Graphics.Layers
         /// <summary>
         /// Pushes a tile from the texture at tile index <paramref name="tileCol"/>, <paramref name="tileRow"/>
         /// to the world position <paramref name="worldPosition"/>. The tile's source rectangle is computed
-        /// as <c>(tileCol * GridSize.X, tileRow * GridSize.Y, (tileCol+1) * GridSize.X, (tileRow+1) * GridSize.Y)</c>.
+        /// as <c>(tileCol * TileSet.GridSize.X, tileRow * TileSet.GridSize.Y, (tileCol+1) * TileSet.GridSize.X, (tileRow+1) * TileSet.GridSize.Y)</c>.
         /// For example, with a 32×32 grid, tile (2, 1) samples from (64, 32, 96, 64).
         /// </summary>
         /// <param name="tileCol">The column index of the tile in the texture (0-based).</param>
@@ -166,24 +159,24 @@ namespace Strawberry.Graphics.Layers
         /// <param name="worldPosition">The world-space position (top-left corner) where the tile will be drawn.</param>
         public void Push(int tileCol, int tileRow, Vector2 worldPosition)
         {
-            float left = tileCol * GridSize.X;
-            float top = tileRow * GridSize.Y;
-            float right = left + GridSize.X;
-            float bottom = top + GridSize.Y;
+            float left = tileCol * TileSet.GridSize.X;
+            float top = tileRow * TileSet.GridSize.Y;
+            float right = left + TileSet.GridSize.X;
+            float bottom = top + TileSet.GridSize.Y;
 
-            PushExact(left, top, right, bottom, worldPosition, GridSize, Color);
+            PushExact(left, top, right, bottom, worldPosition, TileSet.GridSize, Color);
         }
 
         /// <summary>
         /// Pushes a tile from the texture at tile index <paramref name="tileCol"/>, <paramref name="tileRow"/>
         /// to the grid cell <paramref name="cellX"/>, <paramref name="cellY"/> in world space.
-        /// The destination world position is computed as <c>(cellX * GridSize.X, cellY * GridSize.Y)</c>,
+        /// The destination world position is computed as <c>(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y)</c>,
         /// so the tile snaps to the layer's grid. The tile's source rectangle is also computed from
-        /// <paramref name="tileCol"/> and <paramref name="tileRow"/> using <see cref="GridSize"/>.
+        /// <paramref name="tileCol"/> and <paramref name="tileRow"/> using <see cref="TileSet.GridSize"/>.
         /// </summary>
         public void Push(int tileCol, int tileRow, int cellX, int cellY)
         {
-            Vector2 worldPosition = new Vector2(cellX * GridSize.X, cellY * GridSize.Y);
+            Vector2 worldPosition = new Vector2(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y);
             Push(tileCol, tileRow, worldPosition);
         }
 
@@ -193,10 +186,10 @@ namespace Strawberry.Graphics.Layers
         /// </summary>
         public void Push(int tileCol, int tileRow, Vector2 worldPosition, Vector2 destinationSize, Color color)
         {
-            float left = tileCol * GridSize.X;
-            float top = tileRow * GridSize.Y;
-            float right = left + GridSize.X;
-            float bottom = top + GridSize.Y;
+            float left = tileCol * TileSet.GridSize.X;
+            float top = tileRow * TileSet.GridSize.Y;
+            float right = left + TileSet.GridSize.X;
+            float bottom = top + TileSet.GridSize.Y;
 
             PushExact(left, top, right, bottom, worldPosition, destinationSize, color);
         }
@@ -289,53 +282,54 @@ namespace Strawberry.Graphics.Layers
 
         #endregion
 
-        #region TileMap Studio Import
+        #region TileSet Studio Import
 
         /// <summary>
-        /// Loads a single layer from a TileMap Studio JSON file.
-        /// The <paramref name="tileSize"/> from the JSON is used to set <see cref="GridSize"/>.
+        /// Loads a single layer from a TileSet Studio JSON file.
+        /// The <paramref name="tileSize"/> from the JSON is used to set <see cref="TileSet.GridSize"/>.
         /// The <paramref name="tilesets"/> section is completely ignored — the user provides
         /// their own <paramref name="texture"/>. Only the layer whose <paramref name="layerName"/>
         /// matches is loaded; all other layers are skipped.
         /// </summary>
-        /// <param name="jsonPath">Path to the .json file exported by TileMap Studio.</param>
+        /// <param name="jsonPath">Path to the .json file exported by TileSet Studio.</param>
         /// <param name="layerName">The name of the layer to load (matches the layer's "name" field in the JSON).</param>
         /// <param name="texture">The texture to use for all tiles. The tilesets' embedded data is ignored.</param>
         /// <returns>The number of tiles loaded. Returns 0 if the layer was not found or was empty.</returns>
-        public int LoadFromTileMapStudio(string jsonPath, string layerName, Texture texture)
+        public int LoadFromTileSetStudio(string jsonPath, string layerName, Texture texture)
         {
             string json = System.IO.File.ReadAllText(jsonPath);
-            return LoadFromTileMapStudioJson(json, layerName, texture);
+            return LoadFromTileSetStudioJson(json, layerName, texture);
         }
 
         /// <summary>
-        /// Loads a single layer from a TileMap Studio JSON string.
-        /// See <see cref="LoadFromTileMapStudio"/> for details.
+        /// Loads a single layer from a TileSet Studio JSON string.
+        /// See <see cref="LoadFromTileSetStudio"/> for details.
         /// </summary>
-        /// <param name="jsonText">The JSON text exported by TileMap Studio.</param>
+        /// <param name="jsonText">The JSON text exported by TileSet Studio.</param>
         /// <param name="layerName">The name of the layer to load.</param>
         /// <param name="texture">The texture to use for all tiles.</param>
         /// <returns>The number of tiles loaded.</returns>
-        public int LoadFromTileMapStudioJson(string jsonText, string layerName, Texture texture)
+        public int LoadFromTileSetStudioJson(string jsonText, string layerName, Texture texture)
         {
             using (JsonDocument doc = JsonDocument.Parse(jsonText))
             {
                 JsonElement root = doc.RootElement;
+                TileSet = new TileSet();
 
-                // Read tileSize from the JSON and use it as GridSize.
-                // TileMap Studio exports this either at the top level (older v3.x format)
+                // Read tileSize from the JSON and use it as TileSet.GridSize.
+                // TileSet Studio exports this either at the top level (older v3.x format)
                 // or nested under "metadata" (newer v1.2 format). We check both.
                 if (root.TryGetProperty("tileSize", out JsonElement tileSizeEl) && tileSizeEl.ValueKind == JsonValueKind.Number)
                 {
                     int tileSize = tileSizeEl.GetInt32();
-                    GridSize = new Vector2(tileSize, tileSize);
+                    TileSet.GridSize = new Vector2(tileSize, tileSize);
                 }
                 else if (root.TryGetProperty("metadata", out JsonElement metaEl)
                          && metaEl.TryGetProperty("tileSize", out JsonElement metaTileSizeEl)
                          && metaTileSizeEl.ValueKind == JsonValueKind.Number)
                 {
                     int tileSize = metaTileSizeEl.GetInt32();
-                    GridSize = new Vector2(tileSize, tileSize);
+                    TileSet.GridSize = new Vector2(tileSize, tileSize);
                 }
 
                 // Find the layer with the matching name.
@@ -364,18 +358,18 @@ namespace Strawberry.Graphics.Layers
                     }
                     Color layerColor = new Color(Color.R, Color.G, Color.B, alpha);
 
-                    Texture = texture;
+                    TileSet.Texture = texture;
 
                     // Iterate the 2D data array: data[row][col].
                     if (!layerEl.TryGetProperty("data", out JsonElement dataEl))
                         return 0;
 
                     // Precompute tileset columns for Number-format decoding.
-                    // We derive this from the texture dimensions and GridSize rather than
+                    // We derive this from the texture dimensions and TileSet.GridSize rather than
                     // reading the tilesets section (which we are instructed to ignore).
                     int tilesetCols = 1;
-                    if (GridSize.X > 0)
-                        tilesetCols = System.Math.Max(1, texture.Width / (int)GridSize.X);
+                    if (TileSet.GridSize.X > 0)
+                        tilesetCols = System.Math.Max(1, TileSet.Texture.Width / (int)TileSet.GridSize.X);
 
                     int loaded = 0;
                     int rowIndex = 0;
@@ -392,11 +386,11 @@ namespace Strawberry.Graphics.Layers
 
                                 // Compute the world position from the cell's grid position.
                                 Vector2 worldPos = new Vector2(
-                                    colIndex * GridSize.X,
-                                    rowIndex * GridSize.Y);
+                                    colIndex * TileSet.GridSize.X,
+                                    rowIndex * TileSet.GridSize.Y);
 
                                 // Push the tile using grid indices. The Push method computes
-                                // the source rectangle from tileX/tileY and GridSize.
+                                // the source rectangle from tileX/tileY and TileSet.GridSize.
                                 Push(tileX, tileY, worldPos);
 
                                 // Override the color with the layer opacity.
@@ -426,7 +420,7 @@ namespace Strawberry.Graphics.Layers
 
         /// <summary>
         /// Reads a tile's (tileX, tileY) from a cell element, supporting all three
-        /// TileMap Studio cell formats:
+        /// TileSet Studio cell formats:
         /// <list type="bullet">
         /// <item><c>null</c> → empty cell (returns null).</item>
         /// <item>Object <c>{"tileX": 1, "tileY": 10, "tilesetId": ...}</c> → reads tileX/tileY directly.</item>
@@ -552,11 +546,11 @@ namespace Strawberry.Graphics.Layers
 
         private void BuildQuads()
         {
-            if (Texture == null)
+            if (TileSet.Texture == null)
                 return;
 
-            float texW = Texture.Width;
-            float texH = Texture.Height;
+            float texW = TileSet.Texture.Width;
+            float texH = TileSet.Texture.Height;
             float scaleX = Scale.X;
             float scaleY = Scale.Y;
             float offsetX = Offset.X;
@@ -591,7 +585,7 @@ namespace Strawberry.Graphics.Layers
                 };
 
                 quadList.Add(new SpriteQuad(
-                    Texture,
+                    TileSet.Texture,
                     new Vector4(corners[0], uvs[0]),
                     new Vector4(corners[1], uvs[1]),
                     new Vector4(corners[2], uvs[2]),
