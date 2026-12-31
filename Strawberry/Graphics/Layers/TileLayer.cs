@@ -59,7 +59,7 @@ namespace Strawberry.Graphics.Layers
         /// <summary>
         /// Gets or sets the number of draw calls performed during the most recent render pass.
         /// </summary>
-        public int DrawCalls { get; set; }
+        public int DrawCalls { get; private set; }
 
         /// <summary>
         /// The single tile map from which all tiles are sampled.
