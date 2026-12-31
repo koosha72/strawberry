@@ -4,7 +4,8 @@
  * Author: Koosha Aabedini Nassab
  *
  * Tile-based layer rendering for TileSets. Supports grid-indexed and exact-rect tile pushes,
- * plus loading TileSets exported by TileSet Studio (https://TileSetstudio.app/).
+ * removing placed tiles (by cell, world position, block or last pushed), plus loading TileSets
+ * exported by TileSet Studio (https://TileSetstudio.app/).
  */
 
 using Strawberry.Common;
@@ -18,11 +19,17 @@ namespace Strawberry.Graphics.Layers
     /// A layer that renders a TileSet from a single texture.
     /// Tiles are stored persistently (not cleared every frame) and can be pushed either
     /// by grid index (column, row) or by an exact texture source rectangle.
+    /// Pushed tiles can be removed again, either individually (by grid cell, world position or
+    /// as the last pushed tile), in rectangular blocks, or all at once via <see cref="Clear"/>.
     /// Supports loading the JSON format exported by TileSet Studio.
     /// </summary>
     public class TileLayer : Layer
     {
         const int DefaultMaxBatchCount = 8192;
+
+        // Tolerance used when comparing the world position / texture rectangle of a stored tile
+        // with the values supplied to the Remove methods. Absorbs floating-point rounding only.
+        const float PositionEpsilon = 0.001f;
 
         readonly int maxBatchCount;
         readonly List<TileEntry> tiles = new List<TileEntry>();
@@ -274,6 +281,137 @@ namespace Strawberry.Graphics.Layers
         public void Clear()
         {
             tiles.Clear();
+        }
+
+        #endregion
+
+        #region Remove
+
+        /// <summary>
+        /// Removes every tile that was pushed to the grid cell <paramref name="cellX"/>, <paramref name="cellY"/>.
+        /// The world position of the cell is computed as
+        /// <c>(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y)</c> — the same way
+        /// <see cref="Push(int, int, int, int)"/> places tiles — so the layer's <see cref="Offset"/> is ignored.
+        /// If more than one tile was pushed to the same cell, all of them are removed.
+        /// </summary>
+        /// <param name="cellX">The horizontal cell index in world space (0-based).</param>
+        /// <param name="cellY">The vertical cell index in world space (0-based).</param>
+        /// <returns>The number of tiles that were removed.</returns>
+        public int RemoveAt(int cellX, int cellY)
+        {
+            if (TileSet == null)
+                return 0;
+
+            Vector2 worldPosition = new Vector2(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y);
+            return RemoveAt(worldPosition);
+        }
+
+        /// <summary>
+        /// Removes every tile placed at <paramref name="worldPosition"/> (the top-left corner that was
+        /// passed when the tile was pushed). Positions are compared with a small tolerance to absorb
+        /// floating-point rounding. If more than one tile shares the same position, all of them are removed.
+        /// </summary>
+        /// <param name="worldPosition">The world-space position (top-left corner) of the tiles to remove.</param>
+        /// <returns>The number of tiles that were removed.</returns>
+        public int RemoveAt(Vector2 worldPosition)
+        {
+            return tiles.RemoveAll(t => IsAtPosition(t, worldPosition));
+        }
+
+        /// <summary>
+        /// Removes a single tile that was pushed with an exact texture source rectangle
+        /// (see <see cref="PushExact(Rectangle, Vector2, Vector2, Color)"/>), identified by the
+        /// source <paramref name="rectangle"/> and the <paramref name="worldPosition"/> it was pushed with.
+        /// The most recently pushed matching tile is removed; older duplicates of the same tile stay untouched.
+        /// </summary>
+        /// <param name="rectangle">The texture source rectangle the tile was pushed with.</param>
+        /// <param name="worldPosition">The world-space position (top-left corner) the tile was pushed with.</param>
+        /// <returns><c>true</c> if a matching tile was found and removed; otherwise, <c>false</c>.</returns>
+        public bool RemoveExact(Rectangle rectangle, Vector2 worldPosition)
+        {
+            for (int i = tiles.Count - 1; i >= 0; i--)
+            {
+                TileEntry t = tiles[i];
+
+                if (!IsAtPosition(t, worldPosition))
+                    continue;
+
+                if (System.Math.Abs(t.TexLeft - rectangle.Left) > PositionEpsilon ||
+                    System.Math.Abs(t.TexTop - rectangle.Top) > PositionEpsilon ||
+                    System.Math.Abs(t.TexRight - rectangle.Right) > PositionEpsilon ||
+                    System.Math.Abs(t.TexBottom - rectangle.Bottom) > PositionEpsilon)
+                    continue;
+
+                tiles.RemoveAt(i);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Removes a rectangular block of tiles from world space; this is the counterpart of
+        /// <see cref="PushBlock"/> and <see cref="PushFill"/>. Every tile whose world position falls inside
+        /// the cells <paramref name="cellXStart"/>..<paramref name="cellXStart"/> + <paramref name="cellsWide"/> - 1
+        /// and <paramref name="cellYStart"/>..<paramref name="cellYStart"/> + <paramref name="cellsHigh"/> - 1 is removed.
+        /// </summary>
+        /// <param name="cellXStart">The left-most cell index of the block.</param>
+        /// <param name="cellYStart">The top-most cell index of the block.</param>
+        /// <param name="cellsWide">The number of cells to erase horizontally.</param>
+        /// <param name="cellsHigh">The number of cells to erase vertically.</param>
+        /// <returns>The number of tiles that were removed.</returns>
+        public int RemoveBlock(int cellXStart, int cellYStart, int cellsWide, int cellsHigh)
+        {
+            if (TileSet == null || cellsWide <= 0 || cellsHigh <= 0)
+                return 0;
+
+            float gridWidth = TileSet.GridSize.X;
+            float gridHeight = TileSet.GridSize.Y;
+
+            float minX = cellXStart * gridWidth;
+            float minY = cellYStart * gridHeight;
+            float maxX = (cellXStart + cellsWide) * gridWidth;
+            float maxY = (cellYStart + cellsHigh) * gridHeight;
+
+            // The block covers the half-open world-space range [min, max), so the tile of the
+            // neighboring cell at (cellXStart + cellsWide, ...) must not be removed. The tolerance
+            // is applied before both comparisons to keep that boundary exclusive.
+            return tiles.RemoveAll(t =>
+                t.WorldX + PositionEpsilon >= minX && t.WorldX + PositionEpsilon < maxX &&
+                t.WorldY + PositionEpsilon >= minY && t.WorldY + PositionEpsilon < maxY);
+        }
+
+        /// <summary>
+        /// Removes the tile that was pushed last. Useful for popping a tile without knowing its cell.
+        /// </summary>
+        /// <returns><c>true</c> if a tile was removed; <c>false</c> if the layer was already empty.</returns>
+        public bool RemoveLast()
+        {
+            if (tiles.Count == 0)
+                return false;
+
+            tiles.RemoveAt(tiles.Count - 1);
+            return true;
+        }
+
+        /// <summary>
+        /// Determines whether at least one tile is placed at the grid cell
+        /// <paramref name="cellX"/>, <paramref name="cellY"/>.
+        /// The cell is resolved the same way as by <see cref="RemoveAt(int, int)"/>.
+        /// </summary>
+        public bool HasTileAt(int cellX, int cellY)
+        {
+            if (TileSet == null)
+                return false;
+
+            Vector2 worldPosition = new Vector2(cellX * TileSet.GridSize.X, cellY * TileSet.GridSize.Y);
+            return tiles.Exists(t => IsAtPosition(t, worldPosition));
+        }
+
+        private static bool IsAtPosition(TileEntry tile, Vector2 worldPosition)
+        {
+            return System.Math.Abs(tile.WorldX - worldPosition.X) <= PositionEpsilon &&
+                   System.Math.Abs(tile.WorldY - worldPosition.Y) <= PositionEpsilon;
         }
 
         #endregion
